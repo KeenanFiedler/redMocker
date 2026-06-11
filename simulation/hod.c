@@ -33,7 +33,18 @@ SchechterSplit *schechter_table[NZ];
 
 /* These functions populate halos with HOD galaxies from an HDF5 halo catalog */
 /* The outputs specify galaxy positions, and velocities (host mass and satellite/central identification have been dropped for speed and space considerations) */
-//Interpolates m_star_z given a redshift
+/**
+ * @brief Interpolates the characteristic z-band magnitude m* at a given redshift.
+ *
+ * Uses a precomputed look-up table of M*(z) values spanning z = 0.01 to 1.20 and
+ * performs linear interpolation between the two bracketing redshift nodes. m* defines
+ * the knee of the Schechter luminosity function and sets the bright-end cutoff for
+ * galaxy magnitude sampling.
+ *
+ * @param redshift  Cosmological redshift of the halo (z ≥ 0).
+ * @return          Interpolated m*(z) in magnitudes (z-band).
+ */
+
 double get_mstar(double redshift){
   double m_star_z = 0;
   for(int i = 0; i < 120; i++){
@@ -49,6 +60,24 @@ double get_mstar(double redshift){
   return m_star_z;
 }
 
+/**
+ * @brief Builds a tabulated, normalised Schechter luminosity function over a specified
+ *        magnitude range.
+ *
+ * Evaluates the Schechter function
+ *   φ(M) ∝ 10^{0.4(α+1)(M*−M)} · exp(−10^{0.4(M*−M)})
+ * with fixed slope α = −1 on a uniform grid of Nbins points between M_lo and M_hi.
+ * The PDF is normalised to sum to unity and the CDF is accumulated for later
+ * inverse-transform sampling.
+ *
+ * @param m_star_z  Characteristic magnitude M* at the relevant redshift.
+ * @param M_lo      Faint-end (numerically larger) magnitude limit of the grid.
+ * @param M_hi      Bright-end (numerically smaller) magnitude limit of the grid.
+ * @param Nbins     Number of magnitude bins in the tabulation.
+ * @return          Heap-allocated SchechterDist containing M_vals, PDF, CDF, and
+ *                  unnormalised norm.  Caller is responsible for freeing via
+ *                  free_schechter_distribution().
+ */
 SchechterDist *build_schechter_range(double m_star_z,
                                      double M_lo, double M_hi, int Nbins) {
     SchechterDist *dist = malloc(sizeof(SchechterDist));
@@ -81,6 +110,20 @@ SchechterDist *build_schechter_range(double m_star_z,
     return dist;
 }
 
+/**
+ * @brief Constructs a SchechterSplit object containing three Schechter distributions
+ *        (full, bright, and faint) for a given redshift.
+ *
+ * The magnitude split point is defined as M_split = M*(z) − 2.5·log10(0.2),
+ * which corresponds to 0.2 L*. Three separate SchechterDist tables are built:
+ *   - full:   from M* − 4 to M_MAX
+ *   - bright: from M* − 4 to M_split  (L > 0.2 L*)
+ *   - faint:  from M_split to M_MAX    (L < 0.2 L*)
+ *
+ * @param redshift  Redshift at which to evaluate M*(z).
+ * @param Nbins     Number of magnitude bins in each table.
+ * @return          Heap-allocated SchechterSplit.  Free with free_schechter_split().
+ */
 SchechterSplit *build_schechter_split(double redshift, int Nbins) {
     double m_star_z = get_mstar(redshift);
     double M_split  = m_star_z - 2.5f*log10(0.2f); // mag at 0.2 L*
@@ -95,6 +138,14 @@ SchechterSplit *build_schechter_split(double redshift, int Nbins) {
     return ss;
 }
 
+/**
+ * @brief Frees all heap memory associated with a single SchechterDist.
+ *
+ * Releases the M_vals, PDF, and CDF arrays as well as the struct itself.
+ * Safe to call with a NULL pointer.
+ *
+ * @param dist  Pointer to the SchechterDist to free.
+ */
 void free_schechter_distribution(SchechterDist *dist) {
     if (!dist) return;
     free(dist->M_vals);
@@ -103,6 +154,14 @@ void free_schechter_distribution(SchechterDist *dist) {
     free(dist);
 }
 
+/**
+ * @brief Frees all heap memory associated with a SchechterSplit and its
+ *        three constituent SchechterDist objects.
+ *
+ * Safe to call with a NULL pointer.
+ *
+ * @param ss  Pointer to the SchechterSplit to free.
+ */
 void free_schechter_split(SchechterSplit *ss) {
     if (!ss) return;
     free_schechter_distribution(ss->full);
@@ -111,6 +170,15 @@ void free_schechter_split(SchechterSplit *ss) {
     free(ss);
 }
 
+/**
+ * @brief Pre-computes and caches SchechterSplit tables for all redshift bins
+ *        in the range [ZMIN, ZMAX] at step DZ.
+ *
+ * Fills the global schechter_table[] array with NZ entries, one per redshift
+ * bin.  Must be called once before any call to get_schechter_for_z().
+ *
+ * @param Nbins  Number of magnitude bins used in each Schechter table.
+ */
 void init_schechter_table(int Nbins) {
     for (int i = 0; i < NZ; i++) {
         double z = ZMIN + i * DZ;
@@ -118,6 +186,17 @@ void init_schechter_table(int Nbins) {
     }
 }
 
+/**
+ * @brief Returns the pre-computed SchechterSplit for the redshift bin nearest
+ *        to the requested redshift.
+ *
+ * Clamps input to [ZMIN, ZMAX] and computes the nearest bin index via rounding.
+ * Requires that init_schechter_table() has been called beforehand.
+ *
+ * @param z  Cosmological redshift.
+ * @return   Pointer to the cached SchechterSplit for the nearest redshift bin.
+ *           The caller must NOT free this pointer.
+ */
 SchechterSplit *get_schechter_for_z(double z) {
     if (z < ZMIN) z = ZMIN;
     if (z > ZMAX) z = ZMAX;
@@ -127,6 +206,28 @@ SchechterSplit *get_schechter_for_z(double z) {
     return schechter_table[idx];
 }
 
+/**
+ * @brief Computes the red-sequence chi-squared for a galaxy given its
+ *        multi-band photometry and redshift.
+ *
+ * Interpolates pivot, slope, and sigma calibration parameters for the
+ * g−r, r−i, and i−z colours from look-up tables derived from redMaPPer
+ * (Rykoff et al. 2014).  Constructs a 3×3 colour covariance matrix with
+ * off-diagonal terms scaled by corr_coeff, then evaluates the Mahalanobis
+ * distance χ² = (c − μ)ᵀ Σ⁻¹ (c − μ) via GSL LU decomposition and
+ * matrix–vector products.
+ *
+ * @param m_g        g-band magnitude.
+ * @param m_r        r-band magnitude.
+ * @param m_i        i-band magnitude.
+ * @param m_z        z-band magnitude.
+ * @param redshift   Galaxy redshift used to interpolate calibration parameters.
+ * @param corr_coeff Off-diagonal correlation coefficient for the colour
+ *                   covariance matrix.
+ * @return           Chi-squared value quantifying deviation from the
+ *                   red-sequence colour model. (3 dof, not equivalent to 
+ *                   redMapper photo-z Chi-squared)
+ */
 double compute_chisq(double m_g, double m_r, double m_i, double m_z, double redshift, double corr_coeff) {
     // Precalculate the expected value for chisq computation
     double m_star_z = get_mstar(redshift);
@@ -231,7 +332,23 @@ double compute_chisq(double m_g, double m_r, double m_i, double m_z, double reds
     return chisq;
 }
 
-//This function gets the random colors of the centrals, based on the based on P(L|M) and the color model of Rykoff et al 2014
+/**
+ * @brief Draws correlated g, r, i, z magnitudes for a central galaxy.
+ *
+ * Given an observed z-band magnitude, samples the three colour offsets
+ * (g−r, r−i, i−z) from a redshift-dependent multivariate Gaussian whose
+ * mean and covariance are calibrated from redMaPPer (Rykoff et al. 2014).
+ * The covariance matrix is Cholesky-decomposed and multivariate samples
+ * are drawn with gsl_ran_multivariate_gaussian().
+ *
+ * @param redshift   Redshift of the galaxy; used to interpolate calibration tables.
+ * @param r          Pointer to an initialised GSL random number generator.
+ * @param m_z        z-band absolute magnitude (used as the seed magnitude).
+ * @param corr_coeff Off-diagonal correlation coefficient for the colour
+ *                   covariance matrix.
+ * @return           Heap-allocated gsl_vector of length 4 containing
+ *                   {m_z, m_i, m_r, m_g}.  Caller must free with gsl_vector_free().
+ */
 gsl_vector * find_galaxy_colors_centrals(double redshift, gsl_rng *r, double m_z, double corr_coeff){
   double m_star_z = get_mstar(redshift);
   //from pivot, slope, sigma values in calibration files, see get_redmappter_values.py in home directory
@@ -316,7 +433,18 @@ gsl_vector * find_galaxy_colors_centrals(double redshift, gsl_rng *r, double m_z
   return mags;
 }
 
-// Draw a random z-band magnitude from a Schechter distribution
+/**
+ * @brief Draws a random magnitude from a pre-tabulated Schechter
+ *        distribution using inverse-transform sampling.
+ *
+ * Generates a uniform variate and locates its position in the CDF via binary
+ * search, then applies linear interpolation between the two bracketing magnitude
+ * bins to return a continuous sample.
+ *
+ * @param dist  Pointer to a populated SchechterDist (must have valid CDF).
+ * @param r     Pointer to an initialised GSL random number generator.
+ * @return      Sampled z-band magnitude
+ */
 double draw_from_schechter(SchechterDist *dist, gsl_rng *r) {
     double u = gsl_rng_uniform(r);
 
@@ -343,7 +471,19 @@ double draw_from_schechter(SchechterDist *dist, gsl_rng *r) {
     return M1 + t * (M2 - M1);
 }
 
-// Wrapper: pick from bright or faint Schechter distribution
+/**
+ * @brief Draws a z-band magnitude from either the bright or faint sub-population
+ *        of a SchechterSplit distribution.
+ *
+ * Selects the faint sub-distribution (L < 0.2 L*) when over_flag is non-zero,
+ * and the bright sub-distribution (L > 0.2 L*) otherwise.
+ *
+ * @param ss        Pointer to a populated SchechterSplit.
+ * @param r         Pointer to an initialised GSL random number generator.
+ * @param over_flag Non-zero to draw from the faint ("over-magnitude") population;
+ *                  zero to draw from the bright population.
+ * @return          Sampled absolute z-band magnitude.
+ */
 double draw_from_schechter_split(SchechterSplit *ss, gsl_rng *r, int over_flag) {
     if (over_flag) {
         return draw_from_schechter(ss->faint, r); // over (dim)
@@ -352,7 +492,25 @@ double draw_from_schechter_split(SchechterSplit *ss, gsl_rng *r, int over_flag) 
     }
 }
 
-//This function gets the random colors of the galaxies, based on the based on the luminosity filter from Rykoff et al 2014
+/**
+ * @brief Draws correlated g, r, i, z magnitudes for a satellite galaxy.
+ *
+ * First samples a z-band magnitude from the bright or faint Schechter
+ * sub-distribution according to over_flag, then samples colour offsets
+ * (g−r, r−i, i−z) from a redshift-dependent multivariate Gaussian calibrated
+ * from redMaPPer (Rykoff et al. 2014), identical in structure to the central
+ * colour model but using the Schechter-sampled m_z rather than a luminosity
+ * derived from a mass-to-light relation.
+ *
+ * @param redshift   Redshift of the satellite's host halo.
+ * @param r          Pointer to an initialised GSL random number generator.
+ * @param ss         Pre-computed SchechterSplit for the relevant redshift bin.
+ * @param over_flag  Non-zero to draw from the faint (over-magnitude) population.
+ * @param corr_coeff Off-diagonal correlation coefficient for the colour
+ *                   covariance matrix.
+ * @return           Heap-allocated gsl_vector of length 4 containing
+ *                   {m_z, m_i, m_r, m_g}.  Caller must free with gsl_vector_free().
+ */
 gsl_vector * find_galaxy_colors(double redshift, gsl_rng *r, SchechterSplit *ss, int over_flag, double corr_coeff){
   double m_star_z = get_mstar(redshift);
   //from pivot, slope, sigma values in calibration files, see get_redmappter_values.py in home directory
@@ -439,6 +597,39 @@ gsl_vector * find_galaxy_colors(double redshift, gsl_rng *r, SchechterSplit *ss,
   return mags;
 }
 
+/**
+ * @brief Determines the number of satellite galaxies for each halo using the
+ *        Zehavi et al. (2011) HOD prescription with redshift evolution.
+ *
+ * For each halo with mass M > M0, the mean satellite count is:
+ *   <N_sat> = ((M - M0) / M1_eff)^alpha_eff
+ * where M1_eff = M1 · ((1+z)/1.425)^beta_M and
+ *       alpha_eff = alpha + beta_alpha · (z − 0.425).
+ * Log-normal scatter (sigintsq) is applied before drawing the final count
+ * from a Poisson distribution.
+ *
+ * Four satellite populations are tracked per halo (interleaved in the output
+ * array at stride 4): bright-lowchi2, bright-high-chi2, dim-lowchi2,
+ * and dim-highchi2. High-chi2 entries correspond to galaxies expected
+ * to fall outside the red-sequence (chi2 > 10).
+ *
+ * @param halos          Input array of dark matter halos.
+ * @param logM0          Log₁₀ satellite cutoff mass (M☉/h).
+ * @param logM1          Log₁₀ satellite normalisation mass at z = 0.425 (M☉/h).
+ * @param alpha          Satellite occupation power-law slope at z = 0.425.
+ * @param N_h            Number of halos in the input array.
+ * @param Nsat           Output: total number of standard bright satellites.
+ * @param Nsat_high      Output: total number of standard high-chi2 satellites.
+ * @param r              Pointer to an initialised GSL random number generator.
+ * @param N_sat_over     Output: total number of over-magnitude bright satellites.
+ * @param N_sat_over_high Output: total number of over-magnitude high-chi2 satellites.
+ * @param sigintsq       Variance of the log-normal scatter in satellite count.
+ * @param beta_M         Power-law redshift evolution exponent for M1.
+ * @param beta_alpha     Linear redshift evolution coefficient for alpha.
+ * @return               Heap-allocated int array of length 4·N_h containing
+ *                       per-halo satellite counts (stride-4 interleaved).
+ *                       Caller is responsible for freeing.
+ */
 int * find_satellites(struct halo halos[], double logM0, double logM1, double alpha, 
                       unsigned long int N_h, unsigned long int *Nsat, unsigned long int *Nsat_high, 
                       gsl_rng *r, unsigned long int *N_sat_over, unsigned long int *N_sat_over_high, 
@@ -545,6 +736,39 @@ int * find_satellites(struct halo halos[], double logM0, double logM1, double al
   return satellites;
 }
 
+/**
+ * @brief Places satellite galaxies within a host halo following an NFW radial
+ *        profile with concentration from the Correa et al. (2015) fitting formula.
+ *
+ * The NFW concentration is:
+ *   c_vir = A_con · √2 · 10^(α + β·log M · (1 + γ·log²M))
+ * where α, β, γ are redshift-dependent coefficients from Correa et al. (2015).
+ * The NFW CDF is tabulated on 1000 linear radial bins and each satellite's
+ * fractional radius is drawn via NFW_CDF_sampler(). Angular coordinates are
+ * sampled isotropically via sphere-point picking.
+ *
+ * Four interleaved sub-populations are placed:
+ *   [0, N_sat)                       — bright, low-chi2 (chi2 < 10)
+ *   [N_sat, N_sat+N_sat_high)         — bright, high-chi2 (chi2 ≥ 10)
+ *   [N_sat+N_sat_high, ...+N_sat_over) — dim, low-chi2 
+ *   [..., total)                      — dim, high-chi2
+ *
+ * Colours for each galaxy are drawn from find_galaxy_colors() and a chi2
+ * quality flag is computed; galaxies are routed to the appropriate sub-array
+ * based on whether their chi2 clears the threshold of 10.
+ *
+ * @param host          The host dark matter halo struct.
+ * @param N_sat         Number of bright, low-chi2 satellites to place.
+ * @param N_sat_high    Number of bright, high-chi2 satellites to place.
+ * @param N_sat_over    Number of dim, low-chi2 satellites to place.
+ * @param N_sat_over_high Number of dim, high-chi2 satellites to place.
+ * @param Acon          Concentration rescaling amplitude.
+ * @param r             Pointer to an initialised GSL random number generator.
+ * @param corr_coeff    Off-diagonal colour covariance correlation coefficient.
+ * @return              Heap-allocated galaxy array of length
+ *                      N_sat + N_sat_high + N_sat_over + N_sat_over_high.
+ *                      Caller is responsible for freeing.
+ */
 galaxy * pick_NFW_satellites(struct halo host, int N_sat, int N_sat_high,
                               int N_sat_over, int N_sat_over_high,
                               double Acon, gsl_rng *r,
@@ -667,6 +891,14 @@ galaxy * pick_NFW_satellites(struct halo host, int N_sat, int N_sat_high,
   return coords;
 }
 
+
+/**
+ * @brief Wraps a coordinate into the periodic simulation box [0, Lbox).
+ *
+ * @param x     Input coordinate, potentially outside [0, Lbox).
+ * @param Lbox  Side length of the periodic simulation box.
+ * @return      Coordinate wrapped into [0, Lbox).
+ */
 inline double wrap_periodic(double x, double Lbox) {
   if((x < Lbox) && (x >= 0.)){
     return x;
@@ -677,6 +909,41 @@ inline double wrap_periodic(double x, double Lbox) {
   }
 }
 
+/**
+ * @brief Top-level driver: reads a halo catalog and populates it with HOD
+ *        galaxies, then writes the galaxy mock to an HDF5 file.
+ *
+ * Execution sequence:
+ *   1. Initialises the GSL RNG with the given seed.
+ *   2. Pre-computes the global Schechter look-up table (2000 bins).
+ *   3. Reads the halo catalog from input_fname (dataset "halos").
+ *   4. Assigns every halo a central galaxy with luminosity from a
+ *      stellar-mass–to–light relation (log-normal scatter sigma_L) and
+ *      multi-band colors from find_galaxy_colors_centrals().
+ *   5. Calls find_satellites() to draw per-halo satellite counts.
+ *   6. Calls pick_NFW_satellites() to place and colour each satellite.
+ *   7. Concatenates centrals and satellites into a single galaxy array.
+ *   8. Writes the full catalog to output_fname via write_gal_hdf5().
+ *   9. Frees all allocated memory and the Schechter table.
+ *
+ * @param L_amp       Amplitude of the central luminosity–mass relation.
+ * @param sigma_L     Log-normal scatter in central luminosity (dex).
+ * @param logM0       Log₁₀ satellite cutoff mass (M☉/h).
+ * @param logM1       Log₁₀ satellite normalisation mass at z = 0.425 (M☉/h).
+ * @param alpha       Satellite occupation power-law slope at z = 0.425.
+ * @param Acon        NFW concentration rescaling factor.
+ * @param seed        Seed for the GSL RNG.
+ * @param corr_coeff  Off-diagonal colour covariance correlation coefficient.
+ * @param sigintsq    Variance of the log-normal scatter in satellite count.
+ * @param beta_L      Linear redshift evolution exponent for L_amp.
+ * @param gamma_L     Quadratic redshift evolution coefficient for L_amp.
+ * @param beta_M      Power-law redshift evolution exponent for logM1.
+ * @param beta_alpha  Linear redshift evolution coefficient for alpha.
+ * @param input_fname Path to the input HDF5 halo catalog.
+ * @param output_fname Path where the output HDF5 galaxy catalog will be written.
+ * @param env_fname   Path to the HDF5 halo environment file (currently unused
+ *                    but reserved for assembly-bias extensions).
+ */
 void populate_hod(double L_amp, double sigma_L, double logM0, double logM1, double alpha, 
                   double Acon, unsigned long int seed, double corr_coeff, double sigintsq, 
                   double beta_L, double gamma_L, double beta_M, double beta_alpha,

@@ -1,5 +1,28 @@
 #include "read_hdf5.h"
 
+/**
+ * @brief Reads an array of dark matter halo structs from a compound HDF5 dataset.
+ *
+ * Opens the specified HDF5 file and dataset, maps the following on-disk fields
+ * to the hostDMH struct via an HDF5 compound type:
+ *   - "M_interp"        → mass
+ *   - "X_interp"        → X
+ *   - "Y_interp"        → Y
+ *   - "Z_interp"        → Z
+ *   - "r100"            → R
+ *   - "redshift_interp" → redshift
+ *
+ * Memory for the returned array is heap-allocated; the caller is responsible
+ * for freeing it with free().  The function exits with a non-zero status and
+ * prints an HDF5 error trace to stderr on any I/O failure.
+ *
+ * @param filename      Null-terminated path to the input HDF5 file.
+ * @param dataset_name  Null-terminated name of the compound dataset to read
+ *                      (e.g. "halos").
+ * @param len           Output parameter; set to the number of halos read.
+ * @return              Void pointer to a heap-allocated hostDMH array of
+ *                      length *len.  Cast to (hostDMH *) before use.
+ */
 void* read_halo_hdf5(char filename[], char dataset_name[], size_t *len) {
   /* open HDF5 file*/
   hid_t halo_tid;
@@ -42,6 +65,30 @@ void* read_halo_hdf5(char filename[], char dataset_name[], size_t *len) {
   return (void*)data;
 }
 
+/**
+ * @brief Reads an array of halo environment metadata structs from a compound
+ *        HDF5 dataset.
+ *
+ * Opens the specified HDF5 file and dataset, mapping the following on-disk
+ * fields to the halo_metadata struct:
+ *   - "mass"       → mass
+ *   - "density"    → density
+ *   - "percentile" → percentile
+ *
+ * Typically used to load local density and density-rank percentile data
+ * (e.g. from a friends-of-friends or top-hat sphere measurement) that can
+ * drive environment-dependent HOD extensions.  Memory for the returned array
+ * is heap-allocated; the caller is responsible for freeing it with free().
+ * The function exits with a non-zero status and prints an HDF5 error trace
+ * to stderr on any I/O failure.
+ *
+ * @param filename      Null-terminated path to the input HDF5 file.
+ * @param dataset_name  Null-terminated name of the compound dataset to read
+ *                      (e.g. "halos").
+ * @param len           Output parameter; set to the number of entries read.
+ * @return              Void pointer to a heap-allocated halo_metadata array
+ *                      of length *len.  Cast to (halo_metadata *) before use.
+ */
 void* read_env_hdf5(char filename[], char dataset_name[], size_t *len) {
   /* open HDF5 file*/
   hid_t halo_tid;

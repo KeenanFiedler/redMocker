@@ -1,5 +1,35 @@
 #include "read_hdf5.h"
 
+/**
+ * @brief Program entry point: parses command-line arguments and runs the HOD
+ *        galaxy mock population pipeline.
+ *
+ * Expects exactly 16 positional arguments (argc == 17):
+ *
+ *   Arg  1  L_amp       — Amplitude of the central luminosity–mass relation.
+ *   Arg  2  sigma_L     — Log-normal scatter in central luminosity (dex).
+ *   Arg  3  logM0       — Log₁₀ satellite cutoff mass (M☉/h).
+ *   Arg  4  logM1       — Log₁₀ satellite normalisation mass at z = 0.425 (M☉/h).
+ *   Arg  5  alpha       — Satellite occupation power-law slope at z = 0.425.
+ *   Arg  6  A_con       — NFW concentration rescaling factor.
+ *   Arg  7  seed        — Integer seed for the GSL random number generator.
+ *   Arg  8  corr_coeff  — Off-diagonal correlation for the colour covariance matrix.
+ *   Arg  9  sigintsq    — Intrinsic variance in log satellite count.
+ *   Arg 10  beta_L      — Power-law redshift evolution exponent for L_amp.
+ *   Arg 11  gamma_L     — Quadratic redshift evolution coefficient for L_amp.
+ *   Arg 12  beta_M      — Power-law redshift evolution exponent for logM1.
+ *   Arg 13  beta_alpha  — Linear redshift evolution coefficient for alpha.
+ *   Arg 14  halo file   — Path to the input HDF5 halo catalog.
+ *   Arg 15  mock file   — Path for the output HDF5 galaxy mock.
+ *   Arg 16  env file    — Path to the HDF5 halo environment file.
+ *
+ * 
+ *
+ * @param argc  Number of command-line arguments (must be 17).
+ * @param argv  Array of command-line argument strings.
+ * @return      0 on success, -1 if the wrong number of arguments is supplied.
+ */
+
 int main(int argc, char *argv[])
 {
   if(argc != 17) {

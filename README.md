@@ -49,7 +49,7 @@ conda install -c conda-forge hdf5 gsl
 The build system uses the active Conda environment's prefix to locate HDF5 and GSL headers and libraries. Activate your environment first, then:
 
 ```bash
-make
+make all
 ```
 
 This produces the `compute_mocks` executable. To clean build artifacts:
