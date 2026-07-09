@@ -1,7 +1,25 @@
+"""
+create_redmapper.py
+
+Formatting module companion to 'create_gal_cat.py'. This utility populates alternate 
+redMaPPer diagnostic catalogs.
+
+Command-line Arguments:
+    sys.argv[1] (num)      : String or integer specifying the catalog chunk identifier.
+    sys.argv[2] (alphastr) : String specifying the HOD model configuration directory.
+
+Input Format:
+    A post-processed simulated observed galaxy catalog in HDF5 format:
+    /spiffball/kfiedler/compare_des/<alphastr>/final_catalogs/<num>.h5
+
+Output Format:
+    Writes structured redMaPPer tracking sub-catalogs formatted with internal simulation keys:
+    /spiffball/kfiedler/compare_des/<alphastr>/redmapper_catalogs/<num>/gals
+"""
+
 import redmapper
 import numpy as np
 import h5py as h5
-import healpy as hp
 import sys
 import math
 

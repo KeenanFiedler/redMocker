@@ -1,7 +1,27 @@
+"""
+create_gal_cat.py
+
+Data reformatting module to build standardized redMaPPer galaxy calibration catalogs. 
+This script translates properties from the post-processed observed HDF5 simulations 
+into a highly structured internal representation required by redMaPPer cluster verification 
+pipelines, appending metadata header matrices (limiting magnitudes, reference band indices, etc.).
+
+Command-line Arguments:
+    sys.argv[1] (num)      : String or integer specifying the catalog chunk identifier.
+    sys.argv[2] (alphastr) : String specifying the HOD model configuration directory.
+
+Input Format:
+    A post-processed simulated observed galaxy catalog in HDF5 format:
+    /spiffball/kfiedler/compare_des/<alphastr>/final_catalogs/<num>.h5
+
+Output Format:
+    Writes structured redMaPPer sub-catalogs formatted into targeted binary calibration streams:
+    /spiffball/kfiedler/compare_des/<alphastr>/runs/<num>/galparent/calib
+"""
+
 import redmapper
 import numpy as np
 import h5py as h5
-import healpy as hp
 import sys
 
 

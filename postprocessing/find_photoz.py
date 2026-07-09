@@ -1,4 +1,25 @@
-import math
+"""
+find_photoz.py
+
+Post-processing script to estimate photometric redshifts (zred) for mock galaxies 
+produced by the HOD framework. This script processes chunks of redMaPPer galaxy catalogs 
+in parallel, evaluates red-sequence color models calibrated on DES data, and outputs 
+a unified photometric redshift file for subsequent analysis.
+
+Command-line Arguments:
+    sys.argv[1] (num)      : String or integer specifying the catalog chunk identifier.
+    sys.argv[2] (alphastr) : String specifying the HOD model configuration or parameter directory.
+
+Input Format:
+    A directory containing text/binary redMaPPer sub-catalogs formatted for photo-z estimation:
+    /spiffball/kfiedler/compare_des/<alphastr>/redmapper_catalogs/<num>/
+
+Output Format:
+    A compressed HDF5 file storing spatial parameters, true parameters, and 
+    calculated red-sequence photometric redshift parameters (zred, errors, and likelihoods):
+    /spiffball/kfiedler/compare_des/<alphastr>/photoz/<num>.h5
+"""
+
 import redmapper
 import multiprocessing as mp
 from time import time
@@ -11,7 +32,15 @@ num = sys.argv[1]
 alphastr = sys.argv[2]
 
 def get_file_names(directory):
-    """Gets a list of file names in the specified directory."""
+    """
+    Gets a list of file names in the specified directory.
+
+    Parameters:
+        directory (str): The path to the directory being read.
+
+    Returns:
+        list: A list of filenames found inside the target directory.
+    """
     file_names = []
     for filename in os.listdir(directory):
         if os.path.isfile(os.path.join(directory, filename)):
@@ -19,6 +48,17 @@ def get_file_names(directory):
     return file_names
 
 def runner(filename):
+    """
+    Worker task executed across a multiprocessing pool. Loads an individual redMaPPer 
+    galaxy catalog chunk, initializes empty zred schema extensions, applies pre-calibrated 
+    DES red sequence color parameters, and executes the photo-z derivation engine.
+
+    Parameters:
+        filename (str): The filename string of the sub-catalog chunk to be processed.
+
+    Returns:
+        redmapper.GalaxyCatalog: The processed catalog object containing photo-z fields.
+    """
 # open gals and add new columns
     galaxies = redmapper.GalaxyCatalog.from_galfile("/spiffball/kfiedler/compare_des/" + alphastr + "/redmapper_catalogs/" + num + "/" + filename)
     galaxies.add_zred_fields(4)
@@ -35,6 +75,14 @@ def runner(filename):
     return galaxies
 
 def run_file(num):
+    """
+    Main orchestrator function. Scans the input repository directory, maps individual files 
+    to a multiprocessing worker pool, concatenates distributed galaxy catalog objects, 
+    and packages the true and computed photometric properties into a compressed HDF5 structure.
+
+    Parameters:
+        num (str): The configuration chunk identifier passed from command line args.
+    """
     t0 = time()
 
     # Get file names in directory and remove master table

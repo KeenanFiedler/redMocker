@@ -1,17 +1,31 @@
-import math
-import redmapper
-import multiprocessing as mp
-from time import time
+"""
+compute_counts.py
+
+Spatial analysis script to calculate angular two-point correlation functions 
+for simulated galaxy subsets. It segments galaxies into discrete redshift bins 
+(0.2-0.35, 0.35-0.5, 0.5-0.65), loads a master random catalog to trace selection 
+functions, and calls the Corrfunc library to compute DD (data-data) and 
+DR (data-random) pair-counts.
+
+Command-line Arguments:
+    sys.argv[1] (num)      : String or integer specifying the catalog chunk identifier.
+    sys.argv[2] (alphastr) : String specifying the HOD model configuration directory.
+
+Input Format:
+    - Target data coordinates from a compressed NumPy archive:
+      /spiffball/kfiedler/compare_des/<alphastr>/cut/<num>_ra_dec.npz
+    - A master background random catalog mapping the survey footprint geometry:
+      /spiffball/kfiedler/photoz/randoms_5000.npz
+
+Output Format:
+    Saves compressed NumPy NPZ archives containing pair-count matrices for each redshift bin:
+    /spiffball/kfiedler/compare_des/<alphastr>/cut/<num>_data_corr_<zmin>_<zmax>.npz
+"""
+
+
 import numpy as np
-import h5py as h5
-import healpy as hp
-import os
 import sys 
-import Corrfunc
 from Corrfunc.mocks.DDtheta_mocks import DDtheta_mocks
-from Corrfunc.io import read_catalog
-from Corrfunc.utils import convert_3d_counts_to_cf
-import matplotlib.pyplot as plt
 
 num = sys.argv[1]
 alphastr = sys.argv[2]
@@ -38,31 +52,6 @@ dec3 = dec[index3]
 random_vals = np.load('/spiffball/kfiedler/photoz/randoms_5000.npz')
 rand_RA = random_vals['ra'][:]
 rand_DEC = random_vals['dec'][:]
-"""
-indices = hp.ang2pix(1024, np.pi/2-np.radians(real_dec), np.radians(real_ra))
-
-idx, counts = np.unique(indices, return_counts=True)
-npix_1024 = hp.nside2npix(1024)
-hpx_map = np.zeros(npix_1024, dtype = float)+hp.UNSEEN
-
-hpx_map[idx] = counts
-hp.mollview(hpx_map)
-plt.savefig('test2.png')
-
-random_vals = np.load('/spiffball/kfiedler/photoz/randoms.npz')
-rand_RA = random_vals['ra'][:]
-rand_DEC = random_vals['dec'][:]
-
-indices = hp.ang2pix(1024, np.pi/2-np.radians(rand_DEC), np.radians(rand_RA))
-
-idx, counts = np.unique(indices, return_counts=True)
-npix_1024 = hp.nside2npix(1024)
-hpx_map = np.zeros(npix_1024, dtype = float)+hp.UNSEEN
-
-hpx_map[idx] = counts
-hp.mollview(hpx_map)
-plt.savefig('test_rands.png')
-"""
 
 # Setup the bins
 nbins = 20

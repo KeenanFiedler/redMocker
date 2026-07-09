@@ -1,13 +1,29 @@
+"""
+afterburners.py
+
+Post-processing pipeline script to add observational realism to mock galaxy catalogs.
+This script reads the raw HOD simulation outputs, applies spatial translation, 
+converts comoving Cartesian coordinates into celestial coordinates (RA/Dec), and 
+simulates realistic Dark Energy Survey (DES) depth-dependent photometric observations 
+and errors using HealSparse depth maps.
+
+Command-line Arguments:
+    sys.argv[1] (num)      : String or integer specifying the catalog chunk identifier.
+    sys.argv[2] (alphastr) : String specifying the HOD model configuration or parameter directory.
+
+Input Format:
+    An HDF5 file containing raw HOD galaxies with true magnitudes at:
+    /spiffball/kfiedler/compare_des/<alphastr>/initial_sims/output_des_1000_<num>.h5
+
+Output Format:
+    An HDF5 file containing coordinates, true and observed g,r,i,z magnitudes, and 
+    associated observational uncertainties compressed using gzip at:
+    /spiffball/kfiedler/compare_des/<alphastr>/final_catalogs/<num>.h5
+"""
 import h5py as h5
 import numpy as np
 import healsparse as hs
 import healpy as hp
-import matplotlib.pyplot as plt
-from scipy import stats
-from astropy.io import fits
-import healpy as hp
-from time import time
-import math
 import sys
 
 num = sys.argv[1]

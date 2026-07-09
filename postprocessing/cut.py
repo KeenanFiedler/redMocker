@@ -1,9 +1,27 @@
+"""
+cut.py
+
+Post-processing filtering module designed to parse data components 
+from calculated photometric redshift (photo-z) catalog files. Cuts the files to 
+remove galaxies with L < 0.5L* and chisq > 8
+
+Command-line Arguments:
+    sys.argv[1] (num)      : String or integer specifying the catalog chunk identifier.
+    sys.argv[2] (alphastr) : String specifying the HOD model configuration directory.
+
+Input Format:
+    An evaluation file containing computed redMaPPer photo-z catalog metrics:
+    /spiffball/kfiedler/compare_des/<alphastr>/photoz/<num>.h5
+
+Output Format:
+    (Saves filtered subsets using identical structural schema layouts based on 
+    active pruning criteria for analysis).
+"""
+
 import numpy as np
 import h5py as h5
 import math
-from scipy.spatial import KDTree
 import sys
-from time import time
 
 
 num = sys.argv[1]
