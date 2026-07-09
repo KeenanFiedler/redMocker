@@ -4,21 +4,6 @@ A C implementation of a Halo Occupation Distribution (HOD) model for populating 
 
 ---
 
-## Table of Contents
-
-- [Overview](#overview)
-- [Dependencies](#dependencies)
-- [Building](#building)
-- [Core HOD Engine Usage](#core-hod-engine-usage)
-- [Core HOD Parameters](#core-hod-parameters)
-- [Core HOD Data Structures](#core-hod-data-structures)
-- [Python Post-Processing & Clustering Pipeline](#python-post-processing--clustering-pipeline)
-  - [Pipeline Workflow Overview](#pipeline-workflow-overview)
-  - [Detailed Script Reference](#detailed-script-reference)
-  - [Configuration Management](#configuration-management)
-
----
-
 ## Overview
 
 `compute_mocks` reads a dark matter halo catalog in HDF5 format, applies an HOD prescription to populate each halo with a central and satellite galaxies, assigns redshift-dependent luminosities and multi-band photometric colors, and writes the resulting galaxy catalog to an HDF5 output file.
