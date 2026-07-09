@@ -67,7 +67,7 @@ m1_b = 0.0199
 variant = 'final'
 alphastr = 'final'
 
-"""
+
 commands = []
 targets = []
 t1 = time()
@@ -277,7 +277,7 @@ print()
 print()
 
 edit_run_yml('final')
-"""
+
 #####################
 ### RUN REDMAPPER ###
 #####################
